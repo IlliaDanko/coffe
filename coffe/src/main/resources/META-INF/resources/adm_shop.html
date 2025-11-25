@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8"/>
+    <title>Admin Panel</title>
+    <style>
+        body { font-family: Arial, sans-serif; padding: 20px; background: #f0f0f0; }
+        h1 { margin-bottom: 10px; }
+        table { border-collapse: collapse; width: 100%; margin-bottom: 20px; }
+        th, td { border: 1px solid #ccc; padding: 8px; text-align: left; }
+        input[type="text"], input[type="number"] { width: 100%; box-sizing: border-box; }
+        button { padding: 6px 12px; cursor: pointer; }
+        .section { background: white; padding: 15px; border-radius: 6px; margin-bottom: 30px; }
+        button.delete-btn {
+          background-color: #d9534f;
+          color: white;
+          border: none;
+          margin-left: 5px;
+        }
+    </style>
+</head>
+<body>
+<h1>Admin Panel</h1>
+
+<div class="section">
+    <h2>Manage Products</h2>
+    <table id="productsTable">
+        <thead>
+        <tr>
+            <th>ID</th>
+            <th>Machine</th>
+            <th>Description</th>
+            <th>Produces</th>
+            <th>Cost (€)</th>
+            <th>Quantity</th>
+            <th>Save</th>
+            <th>Delete</th>
+        </tr>
+        </thead>
+        <tbody></tbody>
+    </table>
+    <h3>Add New Product</h3>
+    <form id="addProductForm">
+        <label>Machine: <input type="text" id="newMachine" required/></label><br/>
+        <label>Description: <input type="text" id="newDescription" required/></label><br/>
+        <label>Produces: <input type="text" id="newProduces"/></label><br/>
+        <label>Cost (€): <input type="number" id="newCost" min="0" step="0.01" required/></label><br/>
+        <label>Quantity: <input type="number" id="newQuantity" min="0" required/></label><br/>
+        <button type="submit">Add Product</button>
+    </form>
+</div>
+
+<div class="section">
+    <h2>All Orders</h2>
+    <div id="ordersContainer">Loading orders...</div>
+</div>
+
+<script>
+    const API_BASE = 'http://localhost:8080';
+
+    async function fetchProducts() {
+      const res = await fetch(`${API_BASE}/coffee/admin`);
+      const products = await res.json();
+      const tbody = document.querySelector('#productsTable tbody');
+      tbody.innerHTML = '';
+
+      products.forEach(p => {
+        const tr = document.createElement('tr');
+        tr.innerHTML = `
+          <td>${p.id}</td>
+          <td><input type="text" value="${p.machine}" data-id="${p.id}" data-field="machine" /></td>
+          <td><input type="text" value="${p.description}" data-id="${p.id}" data-field="description" /></td>
+          <td><input type="text" value="${p.produces}" data-id="${p.id}" data-field="produces" /></td>
+          <td><input type="number" min="0" step="0.01" value="${p.cost}" data-id="${p.id}" data-field="cost" /></td>
+          <td><input type="number" min="0" value="${p.quantity}" data-id="${p.id}" data-field="quantity" /></td>
+          <td><button onclick="updateProduct(${p.id})">Save</button></td>
+          <td><button class="delete-btn" onclick="deleteProduct(${p.id})">Delete</button></td>
+        `;
+        tbody.appendChild(tr);
+      });
+    }
+
+    async function updateProduct(id) {
+      const fields = ['machine', 'description', 'produces', 'cost', 'quantity'];
+      const updated = {};
+      fields.forEach(f => {
+        const input = document.querySelector(`input[data-id="${id}"][data-field="${f}"]`);
+        if (input) {
+          if (f === 'cost') {
+            updated[f] = parseFloat(input.value);
+          } else if (f === 'quantity') {
+            updated[f] = parseInt(input.value);
+          } else {
+            updated[f] = input.value;
+          }
+        }
+      });
+
+      try {
+        const res = await fetch(`${API_BASE}/coffee/admin/${id}`, {
+          method: 'PUT',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify(updated)
+        });
+        if (res.ok) {
+          alert('Product updated');
+          fetchProducts();
+        } else {
+          alert('Failed to update product');
+        }
+      } catch (e) {
+        alert('Error updating product');
+        console.error(e);
+      }
+    }
+
+    async function deleteProduct(id) {
+      if (!confirm(`Are you sure you want to delete product #${id}?`)) return;
+
+      try {
+        const res = await fetch(`${API_BASE}/coffee/admin/${id}`, {
+          method: 'DELETE'
+        });
+        if (res.ok) {
+          alert('Product deleted');
+          fetchProducts();
+        } else {
+          alert('Failed to delete product');
+        }
+      } catch (e) {
+        alert('Error deleting product');
+        console.error(e);
+      }
+    }
+
+    document.getElementById('addProductForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const newProduct = {
+        machine: document.getElementById('newMachine').value,
+        description: document.getElementById('newDescription').value,
+        produces:  document.getElementById('newProduces').value,
+        cost: parseFloat(document.getElementById('newCost').value),
+        quantity: parseInt(document.getElementById('newQuantity').value),
+      };
+
+      try {
+        const res = await fetch(`${API_BASE}/coffee/admin`, {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify(newProduct)
+        });
+        if (res.ok) {
+          alert('Product added');
+          e.target.reset();
+          fetchProducts();
+        } else {
+          alert('Failed to add product');
+        }
+      } catch (e) {
+        alert('Error adding product');
+        console.error(e);
+      }
+    });
+
+    async function fetchOrders() {
+      const container = document.getElementById('ordersContainer');
+      container.innerHTML = 'Loading orders...';
+
+      try {
+        const res = await fetch(`${API_BASE}/orders`);
+        if (!res.ok) {
+          container.innerHTML = 'Failed to load orders';
+          return;
+        }
+        const orders = await res.json();
+        if (orders.length === 0) {
+          container.innerHTML = 'No orders found';
+          return;
+        }
+
+        let html = '<ul>';
+        orders.forEach(order => {
+          html += `<li><strong>Order #${order.id}</strong> - Total: €${order.totalCost.toFixed(2)}<br>`;
+          html += 'Items:<ul>';
+          order.items.forEach(item => {
+            html += `<li>${item.machine} x ${item.quantity} = €${(item.cost * item.quantity).toFixed(2)}</li>`;
+          });
+          html += '</ul></li>';
+        });
+        html += '</ul>';
+        container.innerHTML = html;
+
+      } catch (e) {
+        container.innerHTML = 'Error loading orders';
+        console.error(e);
+      }
+    }
+
+    fetchProducts();
+    fetchOrders();
+</script>
+</body>
+</html>
